@@ -1,3 +1,14 @@
 spring:
   application:
     name: PayPulse
+
+  datasource:
+    url: "${DB_URL:jdbc:mysql://localhost:3306/paypulse}"
+    username: "${DB_USERNAME:paypulse_app}"
+    password: "${DB_PASSWORD:paypulse}"
+    driver-class-name: com.mysql.cj.jdbc.Driver
+
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false

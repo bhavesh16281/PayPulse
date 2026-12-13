@@ -8,6 +8,8 @@ The application is a **portfolio simulation**, not a licensed bank or payment sy
 
 The accompanying [low-level design](paypulse-lld.md) specifies the initial implementation in more detail. These are design documents, not a claim that the application has been implemented or audited.
 
+Current development state: registration has a request DTO and a placeholder controller response; it does not yet create users. Security dependencies are temporarily disabled for local development and must be restored before exposing the application. Exception handling and the remaining registration flow are still to be implemented.
+
 ## 2. Scope and terminology
 
 ### Initial scope
@@ -43,7 +45,7 @@ Roles do not replace ownership checks. An administrator is not automatically all
 
 | Area | Requirements |
 |---|---|
-| Authentication | Registration, login, refresh, logout, optional OAuth login. |
+| Authentication | Application-user registration with email, password and full name; login, refresh, logout and optional OAuth login. Wallet creation is a separate authenticated operation; there is no bank registration. |
 | Wallet | Create/list wallets, view balance/status and configure user limits within policy. |
 | Money operations | Simulated add/withdraw and same-currency internal transfer with atomic ledger postings. |
 | Beneficiaries | Save and manage recipient wallets; no real bank account or UPI address required. |
@@ -64,7 +66,7 @@ Roles do not replace ownership checks. An administrator is not automatically all
 | Security | TLS, least privilege, short-lived JWTs, password hashing, access checks and secret management. |
 | Auditability | Append-only ledger and audit records enforced by application permissions and operational controls. |
 | Observability | Structured logs, request IDs, health checks, metrics and actionable alerts. |
-| Maintainability | A modular monolith, versioned migrations, clear module boundaries and automated tests. |
+| Maintainability | A modular monolith, versioned SQL scripts, clear module boundaries and automated tests. |
 
 ## 6. Architecture
 
@@ -221,18 +223,18 @@ flowchart LR
 - Docker: multi-stage Maven/JRE image, non-root runtime; Docker Compose for app and persistent MySQL, optional local model.
 - Kubernetes: Deployment, Service, Ingress, ConfigMap, externally managed Secrets, resource requests/limits and readiness/liveness probes. HPA is optional and does not scale the database.
 - MySQL: persistent volume for a demo; a managed, highly available database is preferable for real deployments. A single StatefulSet does not provide high availability.
-- Run schema migrations as a controlled deployment job or otherwise ensure only one migration runs at a time. Back up the database and test restoration.
+- Apply reviewed, versioned schema-change SQL scripts manually before deployment; record which scripts have been applied and coordinate changes so they run only once. Back up the database and test restoration.
 - CI builds, runs unit and MySQL integration tests, scans dependencies/images and publishes an image. Deploy only through an authorised environment.
 - Monitor latency, error rates, transaction failures, database locks, outbox backlog, reconciliation failures and AI failures. Restrict Actuator endpoints.
 
 ## 13. Testing and acceptance
 
 - Unit tests for money validation, limit calculations, authorisation and rule evaluation.
-- Testcontainers MySQL integration tests for atomic transactions, rollback, migrations and SQL locking.
+- Testcontainers MySQL integration tests for atomic transactions, rollback, schema scripts and SQL locking.
 - Concurrent transfer and duplicate-key tests: no negative customer balances, no duplicate execution, balanced postings and consistent projections.
 - API security tests: missing/invalid token, roles, cross-user access, refresh rotation and OAuth linking.
 - AI tests with a mocked provider: user-scoped tools, invalid output, timeout and no money-moving tools.
-- Deployment checks: readiness/liveness, migration, backup/restore and multi-replica job claiming.
+- Deployment checks: readiness/liveness, manually applied schema changes, backup/restore and multi-replica job claiming.
 
 ## 14. Future React, Kafka and Redis
 
@@ -243,7 +245,7 @@ flowchart LR
 
 ## 15. Suggested build order
 
-1. Foundation: project, Flyway, users, security and API conventions.
+1. Foundation: project, manual SQL schema scripts, users, security and API conventions.
 2. Wallet and ledger: schema, money operations, locking and idempotency.
 3. Beneficiaries, history, limits, simulated KYC and admin controls.
 4. Reliability: concurrency tests, reconciliation, audit, outbox and metrics.
