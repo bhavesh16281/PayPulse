@@ -2,6 +2,16 @@
 
 This document turns the [high-level design](paypulse-hld.md) into a buildable initial plan for PayPulse. It uses INR only, simulated money movement and simulated KYC. No real bank, UPI, IMPS, NEFT or identity verification integration is implied.
 
+The sections below describe the target design unless explicitly labeled as current implementation. Implemented behavior does not automatically settle requirements marked TBD.
+
+### Current implementation: registration
+
+- `POST /api/v1/auth/register` is public and accepts validated email, password and full name. It rejects passwords over 72 UTF-8 bytes before BCrypt hashing, saves a user through JPA, and returns `201` with `id`, `email` and `fullName`. It checks for an existing email and returns `409` through a custom exception.
+- The request DTO currently limits email to 254 characters and full name to 255 Java string-length units. The service trims and lowercases email and trims and uppercases full name using the server's default locale. Consistent locale-independent normalization and the final input policies still need review.
+- Spring Security and a registration-specific CSRF exception are configured. Login, refresh and logout return placeholder responses; JWT and OAuth2 flows are not implemented.
+- Centralized handlers exist for validation, unreadable requests, duplicate emails, oversized passwords and unexpected exceptions. They are incomplete: several return raw exception messages, the request IDs are not correlated with logs, and a concurrent duplicate database conflict is not mapped to `409`. These are not safe to treat as finished behavior.
+- The user reports creating the `users` table manually in MySQL with `CURRENT_TIMESTAMP(6)` defaults and automatic `updated_at` updates. This differs from the `SYSDATE()` target below; confirm the intended timestamp policy and the live schema before reconciling them. No versioned SQL schema script or registration-specific test is present in the repository.
+
 ## 1. Technology and module layout
 
 Use a mutually compatible, supported combination of Java, Spring Boot and Spring AI versions selected from their current documentation. Main dependencies: Spring Web, Validation, Security, OAuth2 Client, Data JPA, MySQL driver, Actuator, springdoc OpenAPI, Spring AI, Maven and test dependencies (JUnit, Spring Security Test and Testcontainers MySQL).
@@ -83,7 +93,7 @@ Common columns: numeric `BIGINT` primary key, `created_at` in UTC, and `updated_
 
 | Table | Important fields and constraints |
 |---|---|
-| `users` | `id`, unique normalised `email`, nullable `password_hash` for OAuth-only users, `full_name`, `role` (`CUSTOMER`, `SUPPORT`, `ADMIN`), `kyc_status` (`PENDING`, `VERIFIED`), `enabled`, timestamps. Normalisation and uniqueness are enforced consistently. |
+| `users` | `id`, unique normalised `email`, nullable `password_hash` for OAuth-only users, `full_name`, `role` (`CUSTOMER`, `SUPPORT`, `ADMIN`), `kyc_status` (`PENDING`, `VERIFIED`), `user_enabled`, timestamps. Normalisation and uniqueness must be enforced consistently. |
 | `oauth_accounts` | `id`, `user_id` FK, `provider`, `provider_subject`; unique `(provider, provider_subject)`. |
 | `refresh_tokens` | `id`, `user_id` FK, unique `token_hash`, `family_id`, `expires_at`, `used_at`, `revoked_at`, `created_at`. Never store raw tokens. |
 | `wallets` | `id`, `user_id` FK, unique non-secret `public_ref`, `currency` fixed to `INR`, `balance DECIMAL(19,2)`, `status` (`ACTIVE`, `FROZEN`, `CLOSED`), `per_transaction_limit`, `daily_limit`, `version`, timestamps; index `(user_id, id)`. |
@@ -135,7 +145,7 @@ Standard error:
 
 Use `400` malformed or validation errors, `401` missing/invalid authentication, `403` forbidden, `404` resource unavailable to the caller, `409` conflicting idempotency key or wallet state, `422` business-rule rejection such as insufficient funds, `429` rate limit, and `503` temporary dependency or database unavailability. Do not expose SQL errors, stack traces or secrets. Document one consistent mapping in OpenAPI.
 
-Implement centralized exception handling for these responses, including request validation failures and duplicate registration. This handling is not yet implemented; field-error details must not include passwords or other sensitive values.
+Complete centralized exception handling for these responses, including request validation failures and duplicate registration. Initial handlers exist, but must not expose raw exception messages, passwords or other sensitive values; map confirmed concurrent email-uniqueness violations to `409` and correlate request IDs with logs.
 
 Paginated responses include `items`, `page`, `size`, `totalElements` and `totalPages`. Default page size 20, maximum 100; allowlist sort fields. For live changing datasets, document that offset pagination can shift; use keyset pagination if stable traversal is required.
 
@@ -256,7 +266,7 @@ This section covers each endpoint listed above. Existing decisions and the expli
 
 Agreed clarifications:
 
-- Registration of an already registered normalized email returns `409`; this exposes whether an email is registered. All three fields are required. Email must have a valid format without a provider restriction; password must be at least eight characters; full name permits only English letters (`A-Z`, `a-z`) and ordinary spaces, and cannot be blank. Other length and password-complexity rules are TBD.
+- Registration of an already registered normalized email returns `409`; this exposes whether an email is registered. All three fields are required. Email must have a valid format without a provider restriction; password must be at least eight characters; full name permits only English letters (`A-Z`, `a-z`) and ordinary spaces, and cannot be blank. The current implementation also limits email to 254 characters, full name to 255 Java string-length units and passwords to 72 UTF-8 bytes; final length and password-complexity policies remain subject to review.
 - Logout revokes the presented refresh-token family and returns `204` even if that token is invalid or already revoked. How the refresh token is transported for refresh and logout is TBD; do not put it in a URL or log it. Access tokens already issued remain valid until expiry.
 - Admin and fraud endpoints are admin-only initially. No support permissions are granted by these contracts.
 
@@ -328,7 +338,7 @@ The login/refresh token response is the example in section 5.1. Refresh-token re
 
 | Method and path | Access; request example or parameters | Success example | Validation and additional errors |
 |---|---|---|---|
-| `POST /auth/register` | Public; `{"email":"asha@example.com","password":"<password>","fullName":"Asha Sharma"}` | `201`; `UserView` proposed | Apply the agreed registration rules above; normalize email and enforce uniqueness in DB. Other field limits and password complexity TBD. Duplicate email `409`. No password or hash in response. |
+| `POST /auth/register` | Public; `{"email":"asha@example.com","password":"<password>","fullName":"Asha Sharma"}` | `201`; `UserView` proposed | Apply the agreed registration rules above; normalize email and enforce uniqueness in DB. Current additional limits and pending policy review are noted above. Duplicate email `409`, including concurrent requests. No password or hash in response. |
 | `POST /auth/login` | Public; `{"email":"asha@example.com","password":"<password>"}` | `200` proposed; token response in section 5.1 | Required credentials; invalid credentials `401` with a generic message. Exact disabled-user behavior TBD. |
 | `POST /auth/refresh` | Public; a refresh token is required, **transport and body shape TBD** | `200` proposed; section 5.1 token response | Atomically rotate; invalid/expired/reused token handling and concurrent refresh policy TBD. |
 | `POST /auth/logout` | Access requirement and refresh-token transport **TBD**; token family is identified by the presented refresh token | `204`, no body | Revoke family; return `204` for an invalid/already-revoked token. Whether a missing token is a validation error is TBD. |

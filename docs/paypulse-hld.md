@@ -8,7 +8,7 @@ The application is a **portfolio simulation**, not a licensed bank or payment sy
 
 The accompanying [low-level design](paypulse-lld.md) specifies the initial implementation in more detail. These are design documents, not a claim that the application has been implemented or audited.
 
-Current development state: registration has a request DTO and a placeholder controller response; it does not yet create users. Security dependencies are temporarily disabled for local development and must be restored before exposing the application. Exception handling and the remaining registration flow are still to be implemented.
+Current development state: registration validates input, hashes passwords with BCrypt, saves a user through JPA, and returns public user details. Spring Security is enabled and registration is configured as public; OAuth2 and JWT support are not yet implemented. Login, refresh and logout are placeholder responses. Exception handling is partially implemented, but safe error messages, concurrent duplicate-email handling and registration tests remain outstanding. The registration flow has not yet been verified end to end against the database.
 
 ## 2. Scope and terminology
 

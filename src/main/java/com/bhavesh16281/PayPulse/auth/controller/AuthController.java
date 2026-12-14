@@ -3,8 +3,11 @@ package com.bhavesh16281.PayPulse.auth.controller;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import com.bhavesh16281.PayPulse.auth.dto.RegisterRequest;
+import com.bhavesh16281.PayPulse.auth.service.AuthService;
+import com.bhavesh16281.PayPulse.auth.dto.UserResponse;
 import jakarta.validation.Valid;
 
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 
@@ -12,12 +15,23 @@ import org.springframework.web.bind.annotation.RequestBody;
 @RequestMapping("api/v1/auth")
 public class AuthController {
 
+    private final AuthService authService;
+
+    public AuthController(AuthService authService) {
+        this.authService = authService;
+    }
+
     @PostMapping("/register")
-    public String register(@RequestBody @Valid RegisterRequest registerRequest){
-        System.out.println(registerRequest.getFullName());
-        System.out.println(registerRequest.getEmail());
-        System.out.println(registerRequest.getPassword());
-        return "User registered successfully";
+    public ResponseEntity<UserResponse> register(@RequestBody @Valid RegisterRequest registerRequest){
+
+        String email = registerRequest.getEmail();
+        String password = registerRequest.getPassword();
+        String fullName = registerRequest.getFullName();
+
+        UserResponse userResponse = authService.register(email, password, fullName);
+
+        return ResponseEntity.status(201).body(userResponse);
+
     }
 
     @PostMapping("/login")
